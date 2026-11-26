@@ -46,42 +46,43 @@ class FlywayCallbacksLocator {
     /**
      * Main logic to identify callbacks and return them to be processed by the {@link FlywayProcessor}
      *
-     * @return Map containing the callbacks for each datasource. The datasource name is the map key
+     * @return Map containing the callback class names for each datasource. The datasource name is the map key
      * @exception ClassNotFoundException if the {@link Callback} class cannot be located by the Quarkus class loader
      * @exception InstantiationException if the {@link Callback} class represents an abstract class.
      * @exception InvocationTargetException if the underlying constructor throws an exception.
      * @exception IllegalAccessException if the {@link Callback} constructor is enforcing Java language access control
      *            and the underlying constructor is inaccessible
      */
-    public Map<String, Collection<Callback>> getCallbacks()
+    public Map<String, List<String>> getCallbacks()
             throws ClassNotFoundException, InvocationTargetException, InstantiationException, IllegalAccessException {
-        final Map<String, Collection<Callback>> callbacks = new HashMap<>();
+        final Map<String, List<String>> callbacks = new HashMap<>();
         for (String dataSourceName : dataSourceNames) {
-            final Collection<Callback> instances = callbacksForDataSource(dataSourceName);
-            callbacks.put(dataSourceName, instances);
+            callbacks.put(dataSourceName, callbacksForDataSource(dataSourceName));
         }
         return callbacks;
     }
 
     /**
      *
-     * Reads the configuration, instantiates the {@link Callback} class. Also, adds it to the reflective producer
+     * Reads the configuration and validates the {@link Callback} classes by instantiating them at build time,
+     * the instances are discarded and recreated at runtime from the class names. Also, adds them to the reflective
+     * producer
      *
-     * @return List of callbacks for the datasource
+     * @return List of callback class names for the datasource
      * @exception ClassNotFoundException if the {@link Callback} class cannot be located by the Quarkus class loader
      * @exception InstantiationException if the {@link Callback} class represents an abstract class.
      * @exception InvocationTargetException if the underlying constructor throws an exception.
      * @exception IllegalAccessException if the {@link Callback} constructor is enforcing Java language access control
      *            and the underlying constructor is inaccessible
      */
-    private Collection<Callback> callbacksForDataSource(String dataSourceName)
+    private List<String> callbacksForDataSource(String dataSourceName)
             throws ClassNotFoundException, IllegalAccessException, InvocationTargetException, InstantiationException {
         final Optional<List<String>> callbackConfig = flywayBuildConfig.datasources().get(dataSourceName).callbacks();
         if (!callbackConfig.isPresent()) {
             return Collections.emptyList();
         }
         final Collection<String> callbacks = callbackConfig.get();
-        final Collection<Callback> instances = new ArrayList<>(callbacks.size());
+        final List<String> instances = new ArrayList<>(callbacks.size());
         for (String callback : callbacks) {
             final ClassInfo clazz = combinedIndexBuildItem.getIndex().getClassByName(DotName.createSimple(callback));
             Objects.requireNonNull(clazz,
@@ -91,8 +92,9 @@ class FlywayCallbacksLocator {
                         "Invalid Flyway callback. It shouldn't be abstract and must have a default constructor");
             }
             final Class<?> clazzType = Class.forName(callback, false, Thread.currentThread().getContextClassLoader());
-            final Callback instance = (Callback) clazzType.getConstructors()[0].newInstance();
-            instances.add(instance);
+            // only to fail the build early if the callback can't be instantiated
+            clazzType.getConstructors()[0].newInstance();
+            instances.add(callback);
             reflectiveClassProducer
                     .produce(ReflectiveClassBuildItem.builder(clazz.name().toString()).build());
         }

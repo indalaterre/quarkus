@@ -4,6 +4,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.flywaydb.core.api.CoreLocationPrefix;
@@ -73,8 +75,22 @@ public final class QuarkusPathLocationScanner implements ResourceAndClassScanner
         }
     }
 
-    public static void setApplicationCallbackClasses(Map<String, Collection<Callback>> callbackClasses) {
-        QuarkusPathLocationScanner.applicationCallbackClasses = callbackClasses;
+    public static void setApplicationCallbackClasses(Map<String, List<String>> callbackClassNames) {
+        LOGGER.debugv("Setting application callbacks: {0} total", callbackClassNames.size());
+        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
+        Map<String, Collection<Callback>> callbacks = new HashMap<>();
+        for (Map.Entry<String, List<String>> entry : callbackClassNames.entrySet()) {
+            List<Callback> instances = new ArrayList<>(entry.getValue().size());
+            for (String className : entry.getValue()) {
+                try {
+                    instances.add((Callback) Class.forName(className, true, classLoader).getConstructors()[0].newInstance());
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException("Unable to instantiate Flyway callback " + className, e);
+                }
+            }
+            callbacks.put(entry.getKey(), instances);
+        }
+        QuarkusPathLocationScanner.applicationCallbackClasses = callbacks;
     }
 
     public static Collection<Callback> callbacksForDataSource(String dsName) {
@@ -140,10 +156,12 @@ public final class QuarkusPathLocationScanner implements ResourceAndClassScanner
     }
 
     public static void setApplicationMigrationFiles(Collection<String> applicationMigrationFiles) {
+        LOGGER.debugv("Setting the following application migration files: {0}", applicationMigrationFiles);
         QuarkusPathLocationScanner.applicationMigrationFiles = applicationMigrationFiles;
     }
 
     public static void setApplicationMigrationClasses(Collection<Class<? extends JavaMigration>> applicationMigrationClasses) {
+        LOGGER.debugv("Setting the following application migration classes: {0}", applicationMigrationClasses);
         QuarkusPathLocationScanner.applicationMigrationClasses = applicationMigrationClasses;
     }
 }

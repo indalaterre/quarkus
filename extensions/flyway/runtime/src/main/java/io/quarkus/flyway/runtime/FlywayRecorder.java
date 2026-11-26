@@ -2,7 +2,6 @@ package io.quarkus.flyway.runtime;
 
 import java.util.Collection;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -11,8 +10,6 @@ import javax.sql.DataSource;
 
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.FlywayExecutor;
-import org.flywaydb.core.api.callback.Callback;
-import org.flywaydb.core.api.migration.JavaMigration;
 import org.flywaydb.core.api.output.BaselineResult;
 import org.flywaydb.core.internal.callback.CallbackExecutor;
 import org.flywaydb.core.internal.database.base.Database;
@@ -24,37 +21,15 @@ import org.jboss.logging.Logger;
 
 import io.quarkus.agroal.runtime.AgroalDataSourceUtil;
 import io.quarkus.arc.ActiveResult;
-import io.quarkus.arc.Arc;
+import io.quarkus.arc.ArcContainer;
 import io.quarkus.arc.InjectableInstance;
 import io.quarkus.arc.SyntheticCreationalContext;
-import io.quarkus.runtime.RuntimeValue;
 import io.quarkus.runtime.annotations.Recorder;
 
 @Recorder
 public class FlywayRecorder {
 
     private static final Logger log = Logger.getLogger(FlywayRecorder.class);
-
-    private final RuntimeValue<FlywayRuntimeConfig> config;
-
-    public FlywayRecorder(RuntimeValue<FlywayRuntimeConfig> config) {
-        this.config = config;
-    }
-
-    public void setApplicationMigrationFiles(Collection<String> migrationFiles) {
-        log.debugv("Setting the following application migration files: {0}", migrationFiles);
-        QuarkusPathLocationScanner.setApplicationMigrationFiles(migrationFiles);
-    }
-
-    public void setApplicationMigrationClasses(Collection<Class<? extends JavaMigration>> migrationClasses) {
-        log.debugv("Setting the following application migration classes: {0}", migrationClasses);
-        QuarkusPathLocationScanner.setApplicationMigrationClasses(migrationClasses);
-    }
-
-    public void setApplicationCallbackClasses(Map<String, Collection<Callback>> callbackClasses) {
-        log.debugv("Setting application callbacks: {0} total", callbackClasses.values().size());
-        QuarkusPathLocationScanner.setApplicationCallbackClasses(callbackClasses);
-    }
 
     public Supplier<ActiveResult> flywayCheckActiveSupplier(String dataSourceName) {
         return new Supplier<ActiveResult>() {
@@ -110,8 +85,14 @@ public class FlywayRecorder {
         };
     }
 
-    public void doStartActions(String dataSourceName) {
-        FlywayDataSourceRuntimeConfig flywayDataSourceRuntimeConfig = config.getValue()
+    public static void doStartActions(FlywayRuntimeConfig config, ArcContainer container, Collection<String> dataSourceNames) {
+        for (String dataSourceName : dataSourceNames) {
+            doStartActions(config, container, dataSourceName);
+        }
+    }
+
+    private static void doStartActions(FlywayRuntimeConfig config, ArcContainer container, String dataSourceName) {
+        FlywayDataSourceRuntimeConfig flywayDataSourceRuntimeConfig = config
                 .datasources().get(dataSourceName);
 
         if (flywayDataSourceRuntimeConfig.active().isPresent()
@@ -119,7 +100,7 @@ public class FlywayRecorder {
             return;
         }
 
-        InjectableInstance<FlywayContainer> flywayContainerInstance = Arc.container().select(FlywayContainer.class,
+        InjectableInstance<FlywayContainer> flywayContainerInstance = container.select(FlywayContainer.class,
                 FlywayContainerUtil.getFlywayContainerQualifier(dataSourceName));
         if (!flywayContainerInstance.isResolvable()
                 || !flywayContainerInstance.getHandle().getBean().isActive()) {
